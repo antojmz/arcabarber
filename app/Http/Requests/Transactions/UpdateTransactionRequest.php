@@ -23,6 +23,7 @@ class UpdateTransactionRequest extends FormRequest
             'services.*.service_id' => ['required', 'integer', 'distinct', Rule::exists('services', 'id')],
             'services.*.amount' => ['required', 'integer', 'min:0', 'max:10000000'],
             'payment_method_id' => ['required', 'integer', Rule::exists('payment_methods', 'id')],
+            'promotion_id' => ['nullable', 'integer', Rule::exists('promotions', 'id')],
             'tip' => ['nullable', 'integer', 'min:0', 'max:10000000'],
             'notes' => ['nullable', 'string', 'max:255'],
             'performed_at' => ['required', 'date', 'before_or_equal:now'],
@@ -32,7 +33,7 @@ class UpdateTransactionRequest extends FormRequest
     /**
      * The validated data, typed for the UpdateTransaction action.
      *
-     * @return array{barber_id: int, services: list<array{service_id: int, amount: int}>, payment_method_id: int, tip: int, notes: string|null, performed_at: string}
+     * @return array{barber_id: int, services: list<array{service_id: int, amount: int}>, payment_method_id: int, promotion_id: int|null, tip: int, notes: string|null, performed_at: string}
      */
     public function transactionData(): array
     {
@@ -43,6 +44,7 @@ class UpdateTransactionRequest extends FormRequest
                 'amount' => (int) $service['amount'],
             ], $this->validated('services'))),
             'payment_method_id' => $this->integer('payment_method_id'),
+            'promotion_id' => $this->filled('promotion_id') ? $this->integer('promotion_id') : null,
             'tip' => $this->integer('tip'),
             'notes' => $this->filled('notes') ? $this->string('notes')->toString() : null,
             'performed_at' => $this->string('performed_at')->toString(),

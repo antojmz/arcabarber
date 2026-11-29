@@ -52,7 +52,7 @@ class ReportService
     public function transactions(CarbonInterface $start, CarbonInterface $end, ?int $barberId = null): EloquentCollection
     {
         return $this->query($start, $end, $barberId)
-            ->with(['barber:id,name', 'items:id,transaction_id,service_id,service_name,service_base_price,amount'])
+            ->with(['barber:id,name', 'items:id,transaction_id,service_id,service_name,service_base_price,amount,discount_amount'])
             ->orderBy('performed_at')
             ->orderBy('id')
             ->get();

@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\BarberController;
 use App\Http\Controllers\Admin\CashClosingController;
 use App\Http\Controllers\Admin\PaymentMethodController;
+use App\Http\Controllers\Admin\PromotionController;
 use App\Http\Controllers\Admin\ReportController;
 use App\Http\Controllers\Admin\ServiceController;
 use App\Http\Controllers\MyProductionController;
@@ -42,6 +43,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::put('payment-methods/reorder', [PaymentMethodController::class, 'reorder'])->name('payment-methods.reorder');
         Route::resource('payment-methods', PaymentMethodController::class)->except('show');
         Route::post('payment-methods/{payment_method}/restore', [PaymentMethodController::class, 'restore'])->withTrashed()->name('payment-methods.restore');
+        Route::resource('promotions', PromotionController::class)->except('show');
+        Route::post('promotions/{promotion}/restore', [PromotionController::class, 'restore'])->withTrashed()->name('promotions.restore');
 
         Route::get('reports/barber', [ReportController::class, 'barber'])->name('reports.barber');
         Route::get('reports/general', [ReportController::class, 'general'])->name('reports.general');

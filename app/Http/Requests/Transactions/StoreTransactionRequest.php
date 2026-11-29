@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Transactions;
 
 use App\Enums\UserRole;
+use App\Models\Promotion;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -22,6 +23,7 @@ class StoreTransactionRequest extends FormRequest
             'services.*' => ['array:service_id,amount'],
             'services.*.service_id' => ['required', 'integer', 'distinct', Rule::exists('services', 'id')->where('is_active', true)->whereNull('deleted_at')],
             'payment_method_id' => ['required', 'integer', Rule::exists('payment_methods', 'id')->where('is_active', true)->whereNull('deleted_at')],
+            'promotion_id' => ['nullable', 'integer', Rule::in(Promotion::available()->pluck('id'))],
             'tip' => ['nullable', 'integer', 'min:0', 'max:10000000'],
             'notes' => ['nullable', 'string', 'max:255'],
         ];
@@ -43,7 +45,7 @@ class StoreTransactionRequest extends FormRequest
     /**
      * The validated data, typed for the RegisterTransaction action.
      *
-     * @return array{barber_id: int|null, services: list<array{service_id: int, amount: int|null}>, payment_method_id: int, tip: int, notes: string|null, performed_at: string|null}
+     * @return array{barber_id: int|null, services: list<array{service_id: int, amount: int|null}>, payment_method_id: int, promotion_id: int|null, tip: int, notes: string|null, performed_at: string|null}
      */
     public function transactionData(): array
     {
@@ -56,6 +58,7 @@ class StoreTransactionRequest extends FormRequest
                 'amount' => $isAdmin ? (int) $service['amount'] : null,
             ], $this->validated('services'))),
             'payment_method_id' => $this->integer('payment_method_id'),
+            'promotion_id' => $this->filled('promotion_id') ? $this->integer('promotion_id') : null,
             'tip' => $this->integer('tip'),
             'notes' => $this->filled('notes') ? $this->string('notes')->toString() : null,
             'performed_at' => $isAdmin && $this->filled('performed_at') ? $this->string('performed_at')->toString() : null,

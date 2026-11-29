@@ -23,6 +23,8 @@ class AccessControlTest extends TestCase
             'create barber' => ['post', '/admin/barbers'],
             'services' => ['get', '/admin/services'],
             'payment methods' => ['get', '/admin/payment-methods'],
+            'promotions' => ['get', '/admin/promotions'],
+            'create promotion' => ['post', '/admin/promotions'],
             'barber report' => ['get', '/admin/reports/barber'],
             'general report' => ['get', '/admin/reports/general'],
             'closings' => ['get', '/admin/closings'],

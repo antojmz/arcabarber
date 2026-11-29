@@ -10,6 +10,7 @@ use App\Http\Requests\Transactions\UpdateTransactionRequest;
 use App\Http\Requests\Transactions\VoidTransactionRequest;
 use App\Http\Resources\TransactionResource;
 use App\Models\PaymentMethod;
+use App\Models\Promotion;
 use App\Models\Service;
 use App\Models\Transaction;
 use App\Models\User;
@@ -57,7 +58,7 @@ class TransactionController extends Controller
         $closedPeriods = ClosedPeriods::between($from, $to);
 
         $transactions = $query
-            ->with(['barber:id,name', 'items:id,transaction_id,service_id,service_name,service_base_price,amount'])
+            ->with(['barber:id,name', 'items:id,transaction_id,service_id,service_name,service_base_price,amount,discount_amount'])
             ->latest('performed_at')
             ->latest('id')
             ->paginate(25)
@@ -151,7 +152,7 @@ class TransactionController extends Controller
 
     /**
      * Catalogs needed by the point of sale form. When editing, the items used by
-     * the transaction are included even if they were deactivated since.
+     * the transaction are included even if they were deactivated or expired since.
      *
      * @return array<string, mixed>
      */
@@ -166,6 +167,12 @@ class TransactionController extends Controller
                 ->where($this->activeOr(array_filter([$transaction?->payment_method_id])))
                 ->ordered()
                 ->get(['id', 'name', 'iva_rate']),
+            'promotions' => Promotion::withTrashed()
+                ->where(fn (Builder $query) => $query
+                    ->where(fn (Builder $query) => $query->available()->whereNull('deleted_at'))
+                    ->when($transaction?->promotion_id, fn (Builder $query, int $promotionId) => $query->orWhereKey($promotionId)))
+                ->ordered()
+                ->get(['id', 'name', 'discount_type', 'discount_value']),
             'barbers' => $user->isAdmin() ? $this->barberOptions($transaction?->barber_id) : [],
             'currentBarber' => $user->isAdmin() ? null : $user->only('id', 'name', 'commission_rate'),
         ];
