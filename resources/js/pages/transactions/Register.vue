@@ -3,7 +3,12 @@ import { Head } from '@inertiajs/vue3';
 import Heading from '@/components/Heading.vue';
 import TransactionForm from '@/components/transactions/TransactionForm.vue';
 import { create, store } from '@/routes/transactions';
-import type { BarberOption, PaymentMethodOption, ServiceOption } from '@/types';
+import type {
+    BarberOption,
+    PaymentMethodOption,
+    PromotionOption,
+    ServiceOption,
+} from '@/types';
 
 defineOptions({
     layout: {
@@ -14,6 +19,7 @@ defineOptions({
 defineProps<{
     services: ServiceOption[];
     paymentMethods: PaymentMethodOption[];
+    promotions: PromotionOption[];
     barbers: BarberOption[];
     currentBarber: BarberOption | null;
 }>();
@@ -32,6 +38,7 @@ defineProps<{
             :action="store()"
             :services="services"
             :payment-methods="paymentMethods"
+            :promotions="promotions"
             :barbers="barbers"
             :current-barber="currentBarber"
             submit-label="Registrar servicio"

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Actions\Transactions\RegisterTransaction;
 use App\Http\Requests\PublicServiceRequest;
 use App\Models\PaymentMethod;
+use App\Models\Promotion;
 use App\Models\Service;
 use App\Models\Transaction;
 use App\Models\User;
@@ -33,6 +34,7 @@ class PublicDashboardController extends Controller
             'barbers' => User::barbers()->active()->orderBy('name')->get(['id', 'name']),
             'services' => Service::active()->ordered()->get(['id', 'name', 'base_price']),
             'paymentMethods' => PaymentMethod::active()->ordered()->get(['id', 'name']),
+            'promotions' => Promotion::available()->ordered()->get(['id', 'name', 'discount_type', 'discount_value']),
             'today' => $this->todayActivity(),
         ]);
     }
@@ -65,6 +67,7 @@ class PublicDashboardController extends Controller
             'barber_id' => null,
             'services' => array_map(fn (mixed $serviceId) => ['service_id' => (int) $serviceId, 'amount' => null], $request->validated('service_ids')),
             'payment_method_id' => $request->integer('payment_method_id'),
+            'promotion_id' => $request->filled('promotion_id') ? $request->integer('promotion_id') : null,
             'tip' => $request->integer('tip'),
             'notes' => null,
             'performed_at' => null,

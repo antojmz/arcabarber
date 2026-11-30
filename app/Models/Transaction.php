@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\DiscountType;
 use Carbon\CarbonImmutable;
 use Database\Factories\TransactionFactory;
 use DateTimeInterface;
@@ -18,12 +19,17 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int $id
  * @property int $barber_id
  * @property int $payment_method_id
+ * @property int|null $promotion_id
  * @property int $registered_by
  * @property CarbonImmutable $performed_at
  * @property string $payment_method_name
  * @property string $iva_rate
  * @property string $barber_commission_rate
+ * @property string|null $promotion_name
+ * @property DiscountType|null $discount_type
+ * @property string|null $discount_value
  * @property int $amount
+ * @property int $discount_amount
  * @property int $tip
  * @property int $iva_amount
  * @property int $barber_amount
@@ -37,9 +43,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property-read Collection<int, TransactionItem> $items
  */
 #[Fillable([
-    'barber_id', 'payment_method_id', 'registered_by', 'performed_at',
+    'barber_id', 'payment_method_id', 'promotion_id', 'registered_by', 'performed_at',
     'payment_method_name', 'iva_rate', 'barber_commission_rate',
-    'amount', 'tip', 'iva_amount', 'barber_amount', 'shop_amount', 'notes',
+    'promotion_name', 'discount_type', 'discount_value',
+    'amount', 'discount_amount', 'tip', 'iva_amount', 'barber_amount', 'shop_amount', 'notes',
     'voided_at', 'voided_by', 'void_reason',
 ])]
 class Transaction extends Model
@@ -59,7 +66,10 @@ class Transaction extends Model
             'voided_at' => 'datetime',
             'iva_rate' => 'decimal:2',
             'barber_commission_rate' => 'decimal:2',
+            'discount_type' => DiscountType::class,
+            'discount_value' => 'decimal:2',
             'amount' => 'integer',
+            'discount_amount' => 'integer',
             'tip' => 'integer',
             'iva_amount' => 'integer',
             'barber_amount' => 'integer',
@@ -91,6 +101,14 @@ class Transaction extends Model
     public function paymentMethod(): BelongsTo
     {
         return $this->belongsTo(PaymentMethod::class)->withTrashed();
+    }
+
+    /**
+     * @return BelongsTo<Promotion, $this>
+     */
+    public function promotion(): BelongsTo
+    {
+        return $this->belongsTo(Promotion::class)->withTrashed();
     }
 
     /**

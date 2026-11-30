@@ -78,6 +78,15 @@ const leadingColumns = computed(() => (props.showBarber ? 4 : 3));
                     </td>
                     <td class="px-4 py-2.5 text-right tabular-nums">
                         {{ formatMoney(transaction.amount) }}
+                        <p
+                            v-if="transaction.discount_amount > 0"
+                            class="text-xs whitespace-nowrap text-emerald-700 dark:text-emerald-400"
+                            :title="transaction.promotion_name ?? undefined"
+                        >
+                            −
+                            {{ formatMoney(transaction.discount_amount) }}
+                            promoción
+                        </p>
                     </td>
                     <td
                         class="px-4 py-2.5 text-right text-muted-foreground tabular-nums"

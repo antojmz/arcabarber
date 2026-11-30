@@ -7,12 +7,14 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
+import { distributeDiscount, formatDiscount } from '@/lib/discount';
 import { formatMoney, formatPercent } from '@/lib/money';
 import { calculateRevenueSplit } from '@/lib/revenueSplit';
 import { calculateTip, tipPercentages } from '@/lib/tip';
 import type {
     BarberOption,
     PaymentMethodOption,
+    PromotionOption,
     ServiceOption,
     Transaction,
 } from '@/types';
@@ -21,6 +23,7 @@ const props = defineProps<{
     action: RouteDefinition<'post' | 'put'>;
     services: ServiceOption[];
     paymentMethods: PaymentMethodOption[];
+    promotions: PromotionOption[];
     barbers: BarberOption[];
     currentBarber: BarberOption | null;
     transaction?: Transaction;
@@ -31,14 +34,16 @@ const isAdmin = computed(() => props.currentBarber === null);
 
 type ServiceLine = { service_id: number; amount: number | undefined };
 
+// Service amounts are edited before the promotion discount.
 const form = useForm({
     barber_id: props.transaction?.barber_id ?? (null as number | null),
     services: (props.transaction?.items.map((item) => ({
         service_id: item.service_id,
-        amount: item.amount,
+        amount: item.amount + item.discount_amount,
     })) ?? []) as ServiceLine[],
     payment_method_id:
         props.transaction?.payment_method_id ?? (null as number | null),
+    promotion_id: props.transaction?.promotion_id ?? (null as number | null),
     tip: props.transaction?.tip ?? (undefined as number | undefined),
     notes: props.transaction?.notes ?? '',
     performed_at: props.transaction?.performed_at.slice(0, 16) ?? '',
@@ -49,7 +54,8 @@ const tipPercentage = ref<number | null>(null);
 
 function chooseTipPercentage(percentage: number | null) {
     tipPercentage.value = percentage;
-    form.tip = percentage === null ? 0 : calculateTip(amount.value, percentage);
+    form.tip =
+        percentage === null ? 0 : calculateTip(netAmount.value, percentage);
 }
 
 const lines = computed(() =>
@@ -63,6 +69,9 @@ const lines = computed(() =>
 );
 const selectedMethod = computed(() =>
     props.paymentMethods.find((method) => method.id === form.payment_method_id),
+);
+const selectedPromotion = computed(() =>
+    props.promotions.find((promotion) => promotion.id === form.promotion_id),
 );
 const selectedBarber = computed(() =>
     isAdmin.value
@@ -107,6 +116,7 @@ function amountError(index: number): string | undefined {
     return errors.value[`services.${index}.amount`];
 }
 
+// Services total before the promotion discount.
 const amount = computed(() =>
     lines.value.reduce(
         (total, { line, service }) => total + amountOf(line, service),
@@ -114,8 +124,40 @@ const amount = computed(() =>
     ),
 );
 
-// Keep a percentage tip in sync when services or their amounts change.
-watch(amount, (total) => {
+// When editing, an unchanged promotion keeps the discount it had when registered.
+const discountRule = computed(() => {
+    if (
+        props.transaction?.discount_type &&
+        form.promotion_id === props.transaction.promotion_id
+    ) {
+        return {
+            discount_type: props.transaction.discount_type,
+            discount_value: props.transaction.discount_value ?? 0,
+        };
+    }
+
+    return selectedPromotion.value;
+});
+
+const discounts = computed(() =>
+    distributeDiscount(
+        lines.value.map(({ line, service }) => amountOf(line, service)),
+        discountRule.value,
+    ),
+);
+const discount = computed(() =>
+    discounts.value.reduce((total, lineDiscount) => total + lineDiscount, 0),
+);
+const netAmount = computed(() => amount.value - discount.value);
+
+const promotionName = computed(() =>
+    props.transaction && form.promotion_id === props.transaction.promotion_id
+        ? props.transaction.promotion_name
+        : selectedPromotion.value?.name,
+);
+
+// Keep a percentage tip in sync when services, amounts or the promotion change.
+watch(netAmount, (total) => {
     if (tipPercentage.value !== null) {
         form.tip = calculateTip(total, tipPercentage.value);
     }
@@ -140,12 +182,12 @@ const commissionRate = computed(() => {
     return Number(selectedBarber.value?.commission_rate ?? 0);
 });
 
-// Each service is stored as its own transaction, so the split is rounded per service.
+// Each service is stored with its own split of its discounted amount, so the split is rounded per service.
 const split = computed(() =>
     lines.value.reduce(
-        (total, { line, service }) => {
+        (total, { line, service }, index) => {
             const lineSplit = calculateRevenueSplit(
-                amountOf(line, service),
+                amountOf(line, service) - discounts.value[index],
                 ivaRate.value,
                 commissionRate.value,
             );
@@ -181,6 +223,7 @@ function submit() {
                 form.reset(
                     'services',
                     'payment_method_id',
+                    'promotion_id',
                     'tip',
                     'notes',
                     'performed_at',
@@ -313,57 +356,98 @@ const chipActive =
                     </div>
                 </div>
 
-                <div class="grid gap-2">
-                    <Label for="tip">Propina (opcional)</Label>
-                    <Input
-                        id="tip"
-                        v-model.number="form.tip"
-                        type="number"
-                        inputmode="numeric"
-                        min="0"
-                        step="100"
-                        placeholder="0"
-                        @update:model-value="tipPercentage = null"
-                    />
-                    <div class="flex flex-wrap gap-1.5">
-                        <button
-                            type="button"
-                            class="rounded-md border px-2 py-1 text-xs transition-colors hover:bg-accent"
-                            :class="{
-                                'border-primary bg-primary/10':
-                                    tipPercentage === null && !form.tip,
-                            }"
-                            @click="chooseTipPercentage(null)"
-                        >
-                            Sin propina
-                        </button>
-                        <button
-                            v-for="percentage in tipPercentages"
-                            :key="percentage"
-                            type="button"
-                            class="rounded-md border px-2 py-1 text-xs tabular-nums transition-colors hover:bg-accent disabled:pointer-events-none disabled:opacity-50"
-                            :class="{
-                                'border-primary bg-primary/10':
-                                    tipPercentage === percentage,
-                            }"
-                            :disabled="amount === 0"
-                            @click="chooseTipPercentage(percentage)"
-                        >
-                            {{ formatPercent(percentage) }}
-                            <span
-                                v-if="amount > 0"
-                                class="text-muted-foreground"
+                <div class="grid content-start gap-4">
+                    <div v-if="promotions.length > 0" class="grid gap-2">
+                        <Label>Promoción (opcional)</Label>
+                        <div class="flex flex-wrap gap-1.5">
+                            <button
+                                type="button"
+                                class="rounded-md border px-2 py-1 text-xs transition-colors hover:bg-accent"
+                                :class="{
+                                    'border-primary bg-primary/10':
+                                        form.promotion_id === null,
+                                }"
+                                @click="form.promotion_id = null"
                             >
-                                ·
-                                {{
-                                    formatMoney(
-                                        calculateTip(amount, percentage),
-                                    )
-                                }}
-                            </span>
-                        </button>
+                                Sin promoción
+                            </button>
+                            <button
+                                v-for="promotion in promotions"
+                                :key="promotion.id"
+                                type="button"
+                                class="rounded-md border px-2 py-1 text-xs transition-colors hover:bg-accent"
+                                :class="{
+                                    'border-primary bg-primary/10':
+                                        form.promotion_id === promotion.id,
+                                }"
+                                :aria-pressed="
+                                    form.promotion_id === promotion.id
+                                "
+                                @click="form.promotion_id = promotion.id"
+                            >
+                                {{ promotion.name }}
+                                <span
+                                    class="text-muted-foreground tabular-nums"
+                                >
+                                    · {{ formatDiscount(promotion) }}
+                                </span>
+                            </button>
+                        </div>
+                        <InputError :message="form.errors.promotion_id" />
                     </div>
-                    <InputError :message="form.errors.tip" />
+
+                    <div class="grid gap-2">
+                        <Label for="tip">Propina (opcional)</Label>
+                        <Input
+                            id="tip"
+                            v-model.number="form.tip"
+                            type="number"
+                            inputmode="numeric"
+                            min="0"
+                            step="100"
+                            placeholder="0"
+                            @update:model-value="tipPercentage = null"
+                        />
+                        <div class="flex flex-wrap gap-1.5">
+                            <button
+                                type="button"
+                                class="rounded-md border px-2 py-1 text-xs transition-colors hover:bg-accent"
+                                :class="{
+                                    'border-primary bg-primary/10':
+                                        tipPercentage === null && !form.tip,
+                                }"
+                                @click="chooseTipPercentage(null)"
+                            >
+                                Sin propina
+                            </button>
+                            <button
+                                v-for="percentage in tipPercentages"
+                                :key="percentage"
+                                type="button"
+                                class="rounded-md border px-2 py-1 text-xs tabular-nums transition-colors hover:bg-accent disabled:pointer-events-none disabled:opacity-50"
+                                :class="{
+                                    'border-primary bg-primary/10':
+                                        tipPercentage === percentage,
+                                }"
+                                :disabled="netAmount === 0"
+                                @click="chooseTipPercentage(percentage)"
+                            >
+                                {{ formatPercent(percentage) }}
+                                <span
+                                    v-if="netAmount > 0"
+                                    class="text-muted-foreground"
+                                >
+                                    ·
+                                    {{
+                                        formatMoney(
+                                            calculateTip(netAmount, percentage),
+                                        )
+                                    }}
+                                </span>
+                            </button>
+                        </div>
+                        <InputError :message="form.errors.tip" />
+                    </div>
                 </div>
             </section>
 
@@ -455,11 +539,25 @@ const chipActive =
                         <dd>—</dd>
                     </div>
                     <div
-                        v-if="lines.length > 1"
+                        v-if="lines.length > 1 || discount > 0"
                         class="flex justify-between font-medium"
                     >
-                        <dt>Subtotal ({{ lines.length }} servicios)</dt>
+                        <dt>
+                            Subtotal
+                            <template v-if="lines.length > 1"
+                                >({{ lines.length }} servicios)</template
+                            >
+                        </dt>
                         <dd>{{ formatMoney(amount) }}</dd>
+                    </div>
+                    <div
+                        v-if="discountRule"
+                        class="flex justify-between gap-4 text-emerald-700 dark:text-emerald-400"
+                    >
+                        <dt class="min-w-0 truncate">
+                            Descuento ({{ promotionName }})
+                        </dt>
+                        <dd>− {{ formatMoney(discount) }}</dd>
                     </div>
                     <div class="flex justify-between text-muted-foreground">
                         <dt>IVA ({{ formatPercent(ivaRate) }})</dt>
@@ -486,7 +584,7 @@ const chipActive =
                         >Total a cobrar</span
                     >
                     <span class="text-2xl font-semibold tabular-nums">
-                        {{ formatMoney(amount + Number(form.tip ?? 0)) }}
+                        {{ formatMoney(netAmount + Number(form.tip ?? 0)) }}
                     </span>
                 </div>
 

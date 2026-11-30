@@ -2,8 +2,10 @@
 
 namespace Tests\Feature\Barbershop;
 
+use App\Enums\DiscountType;
 use App\Enums\UserRole;
 use App\Models\PaymentMethod;
+use App\Models\Promotion;
 use App\Models\Service;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -102,6 +104,91 @@ class CatalogTest extends TestCase
         $this->actingAs($this->admin)
             ->post(route('admin.payment-methods.store'), ['name' => 'Otro', 'iva_rate' => -1, 'is_active' => true])
             ->assertSessionHasErrors('iva_rate');
+    }
+
+    public function test_admin_manages_promotions()
+    {
+        $this->actingAs($this->admin)
+            ->post(route('admin.promotions.store'), [
+                'name' => 'Mes del padre',
+                'discount_type' => 'percentage',
+                'discount_value' => 15,
+                'starts_on' => '2026-06-01',
+                'ends_on' => '2026-06-30',
+                'is_active' => true,
+            ])
+            ->assertSessionHasNoErrors()
+            ->assertRedirect(route('admin.promotions.index'));
+
+        $promotion = Promotion::sole();
+        $this->assertSame(DiscountType::Percentage, $promotion->discount_type);
+        $this->assertSame('2026-06-30', $promotion->ends_on->toDateString());
+
+        $this->actingAs($this->admin)
+            ->put(route('admin.promotions.update', $promotion), [
+                'name' => 'Cliente nuevo',
+                'discount_type' => 'fixed',
+                'discount_value' => 3000,
+                'starts_on' => null,
+                'ends_on' => null,
+                'is_active' => false,
+            ])
+            ->assertSessionHasNoErrors();
+
+        $promotion->refresh();
+        $this->assertSame('Cliente nuevo', $promotion->name);
+        $this->assertSame(DiscountType::Fixed, $promotion->discount_type);
+        $this->assertNull($promotion->ends_on);
+        $this->assertFalse($promotion->is_active);
+
+        $this->actingAs($this->admin)->delete(route('admin.promotions.destroy', $promotion));
+        $this->assertSoftDeleted($promotion);
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.promotions.index'))
+            ->assertInertia(fn ($page) => $page
+                ->has('promotions', 0)
+                ->where('trashedPromotions.0.id', $promotion->id));
+
+        $this->actingAs($this->admin)->post(route('admin.promotions.restore', $promotion));
+        $this->assertNotSoftDeleted($promotion);
+    }
+
+    public function test_the_promotion_form_receives_the_saved_dates()
+    {
+        $promotion = Promotion::factory()->create(['starts_on' => '2026-06-01', 'ends_on' => '2026-06-30']);
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.promotions.edit', $promotion))
+            ->assertInertia(fn ($page) => $page
+                ->component('admin/promotions/Form')
+                ->where('promotion.starts_on', '2026-06-01')
+                ->where('promotion.ends_on', '2026-06-30'));
+    }
+
+    public function test_promotion_values_are_validated()
+    {
+        $promotion = fn (array $overrides) => [
+            'name' => 'Promo',
+            'discount_type' => 'percentage',
+            'discount_value' => 10,
+            'is_active' => true,
+            ...$overrides,
+        ];
+
+        $this->actingAs($this->admin)
+            ->post(route('admin.promotions.store'), $promotion(['discount_value' => 120]))
+            ->assertSessionHasErrors('discount_value');
+
+        $this->actingAs($this->admin)
+            ->post(route('admin.promotions.store'), $promotion(['discount_type' => 'fixed', 'discount_value' => 1500.5]))
+            ->assertSessionHasErrors('discount_value');
+
+        $this->actingAs($this->admin)
+            ->post(route('admin.promotions.store'), $promotion(['starts_on' => '2026-06-30', 'ends_on' => '2026-06-01']))
+            ->assertSessionHasErrors('ends_on');
+
+        $this->assertDatabaseCount('promotions', 0);
     }
 
     public function test_admin_restores_a_deleted_service()
@@ -230,7 +317,7 @@ class CatalogTest extends TestCase
 
     public function test_catalog_pages_render()
     {
-        foreach (['admin.barbers.index', 'admin.barbers.create', 'admin.services.index', 'admin.services.create', 'admin.payment-methods.index', 'admin.payment-methods.create', 'admin.closings.index', 'transactions.index'] as $route) {
+        foreach (['admin.barbers.index', 'admin.barbers.create', 'admin.services.index', 'admin.services.create', 'admin.payment-methods.index', 'admin.payment-methods.create', 'admin.promotions.index', 'admin.promotions.create', 'admin.closings.index', 'transactions.index'] as $route) {
             $this->actingAs($this->admin)->get(route($route))->assertOk();
         }
     }

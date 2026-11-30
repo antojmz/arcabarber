@@ -18,10 +18,12 @@ import { Label } from '@/components/ui/label';
 import { Toaster } from '@/components/ui/sonner';
 import { Spinner } from '@/components/ui/spinner';
 import { formatTime } from '@/lib/dates';
+import { distributeDiscount, formatDiscount } from '@/lib/discount';
 import { formatMoney, formatPercent } from '@/lib/money';
 import { calculateTip, tipPercentages } from '@/lib/tip';
 import { login } from '@/routes';
 import { store } from '@/routes/public/services';
+import type { PromotionOption } from '@/types';
 
 type Option = { id: number; name: string };
 
@@ -29,6 +31,7 @@ const props = defineProps<{
     barbers: Option[];
     services: (Option & { base_price: number })[];
     paymentMethods: Option[];
+    promotions: PromotionOption[];
     today: {
         services_count: number;
         by_barber: { barber_id: number; services_count: number }[];
@@ -54,6 +57,7 @@ const form = useForm({
     barber_id: null as number | null,
     service_ids: [] as number[],
     payment_method_id: null as number | null,
+    promotion_id: null as number | null,
     tip: undefined as number | undefined,
     password: '',
 });
@@ -64,7 +68,7 @@ const tipPercentage = ref<number | null>(null);
 function chooseTipPercentage(percentage: number | null) {
     tipPercentage.value = percentage;
     form.tip =
-        percentage === null ? 0 : calculateTip(servicesTotal.value, percentage);
+        percentage === null ? 0 : calculateTip(chargedTotal.value, percentage);
 }
 
 const servicesError = computed(() => {
@@ -96,8 +100,20 @@ const servicesTotal = computed(() =>
     ),
 );
 
-// Keep a percentage tip in sync when services are added or removed.
-watch(servicesTotal, (total) => {
+const selectedPromotion = computed(() =>
+    props.promotions.find((promotion) => promotion.id === form.promotion_id),
+);
+const discount = computed(() =>
+    distributeDiscount(
+        selectedServices.value.map((service) => service.base_price),
+        selectedPromotion.value,
+    ).reduce((total, serviceDiscount) => total + serviceDiscount, 0),
+);
+// What the client pays for the services, after the promotion discount.
+const chargedTotal = computed(() => servicesTotal.value - discount.value);
+
+// Keep a percentage tip in sync when services or the promotion change.
+watch(chargedTotal, (total) => {
     if (tipPercentage.value !== null) {
         form.tip = calculateTip(total, tipPercentage.value);
     }
@@ -346,6 +362,45 @@ const chipActive =
                         <InputError :message="form.errors.payment_method_id" />
                     </section>
 
+                    <section v-if="promotions.length > 0" class="space-y-2">
+                        <Label>Promoción (opcional)</Label>
+                        <div class="flex flex-wrap gap-1.5">
+                            <button
+                                type="button"
+                                class="rounded-md border px-2 py-1 text-xs transition-colors hover:bg-accent"
+                                :class="{
+                                    'border-primary bg-primary/10':
+                                        form.promotion_id === null,
+                                }"
+                                @click="form.promotion_id = null"
+                            >
+                                Sin promoción
+                            </button>
+                            <button
+                                v-for="promotion in promotions"
+                                :key="promotion.id"
+                                type="button"
+                                class="rounded-md border px-2 py-1 text-xs transition-colors hover:bg-accent"
+                                :class="{
+                                    'border-primary bg-primary/10':
+                                        form.promotion_id === promotion.id,
+                                }"
+                                :aria-pressed="
+                                    form.promotion_id === promotion.id
+                                "
+                                @click="form.promotion_id = promotion.id"
+                            >
+                                {{ promotion.name }}
+                                <span
+                                    class="text-muted-foreground tabular-nums"
+                                >
+                                    · {{ formatDiscount(promotion) }}
+                                </span>
+                            </button>
+                        </div>
+                        <InputError :message="form.errors.promotion_id" />
+                    </section>
+
                     <section>
                         <div class="grid gap-2">
                             <Label for="tip">Propina (opcional)</Label>
@@ -380,19 +435,19 @@ const chipActive =
                                         'border-primary bg-primary/10':
                                             tipPercentage === percentage,
                                     }"
-                                    :disabled="servicesTotal === 0"
+                                    :disabled="chargedTotal === 0"
                                     @click="chooseTipPercentage(percentage)"
                                 >
                                     {{ formatPercent(percentage) }}
                                     <span
-                                        v-if="servicesTotal > 0"
+                                        v-if="chargedTotal > 0"
                                         class="text-muted-foreground"
                                     >
                                         ·
                                         {{
                                             formatMoney(
                                                 calculateTip(
-                                                    servicesTotal,
+                                                    chargedTotal,
                                                     percentage,
                                                 ),
                                             )
@@ -420,11 +475,17 @@ const chipActive =
                                         : 'servicios'
                                 }})
                             </template>
+                            <span
+                                v-if="selectedPromotion && discount > 0"
+                                class="block text-xs text-emerald-700 tabular-nums dark:text-emerald-400"
+                            >
+                                Incluye descuento de {{ formatMoney(discount) }}
+                            </span>
                         </span>
                         <span class="text-2xl font-semibold tabular-nums">
                             {{
                                 formatMoney(
-                                    servicesTotal + Number(form.tip ?? 0),
+                                    chargedTotal + Number(form.tip ?? 0),
                                 )
                             }}
                         </span>
@@ -550,6 +611,20 @@ const chipActive =
                                 {{ selectedMethod?.name }}
                             </dd>
                         </div>
+                        <div
+                            v-if="selectedPromotion"
+                            class="flex justify-between gap-4"
+                        >
+                            <dt class="text-muted-foreground">Promoción</dt>
+                            <dd class="text-right font-medium">
+                                {{ selectedPromotion.name }}
+                                <span
+                                    class="text-emerald-700 tabular-nums dark:text-emerald-400"
+                                >
+                                    · − {{ formatMoney(discount) }}
+                                </span>
+                            </dd>
+                        </div>
                         <div class="flex justify-between gap-4">
                             <dt class="text-muted-foreground">Propina</dt>
                             <dd class="font-medium tabular-nums">
@@ -569,7 +644,7 @@ const chipActive =
                             <dd class="text-lg font-semibold tabular-nums">
                                 {{
                                     formatMoney(
-                                        servicesTotal + Number(form.tip ?? 0),
+                                        chargedTotal + Number(form.tip ?? 0),
                                     )
                                 }}
                             </dd>

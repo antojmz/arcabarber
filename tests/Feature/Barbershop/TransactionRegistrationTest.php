@@ -2,7 +2,9 @@
 
 namespace Tests\Feature\Barbershop;
 
+use App\Enums\DiscountType;
 use App\Models\PaymentMethod;
+use App\Models\Promotion;
 use App\Models\Service;
 use App\Models\Transaction;
 use App\Models\User;
@@ -31,6 +33,8 @@ class TransactionRegistrationTest extends TestCase
         User::factory()->barber()->create();
         User::factory()->barber()->inactive()->create();
         Service::factory()->inactive()->create();
+        Promotion::factory()->create();
+        Promotion::factory()->expired()->create();
 
         $this->actingAs($admin)
             ->get(route('transactions.create'))
@@ -39,6 +43,7 @@ class TransactionRegistrationTest extends TestCase
                 ->component('transactions/Register')
                 ->has('services', 1)
                 ->has('paymentMethods', 1)
+                ->has('promotions', 1)
                 ->has('barbers', 1)
                 ->where('currentBarber', null));
     }
@@ -213,6 +218,82 @@ class TransactionRegistrationTest extends TestCase
             ->assertSessionHasErrors(['services.0.service_id', 'payment_method_id']);
     }
 
+    public function test_a_percentage_promotion_discounts_the_services_before_the_split()
+    {
+        $admin = User::factory()->admin()->create();
+        $barber = User::factory()->barber()->create(['commission_rate' => 50]);
+        $promotion = Promotion::factory()->percentage(20)->create(['name' => 'Lunes 20 %']);
+
+        $this->actingAs($admin)
+            ->post(route('transactions.store'), [
+                'barber_id' => $barber->id,
+                'services' => [['service_id' => $this->haircut->id, 'amount' => 20000]],
+                'payment_method_id' => $this->debit->id,
+                'promotion_id' => $promotion->id,
+            ])
+            ->assertSessionHasNoErrors();
+
+        $transaction = Transaction::sole();
+        $this->assertSame($promotion->id, $transaction->promotion_id);
+        $this->assertSame('Lunes 20 %', $transaction->promotion_name);
+        $this->assertSame(DiscountType::Percentage, $transaction->discount_type);
+        $this->assertSame('20.00', $transaction->discount_value);
+        $this->assertSame(16000, $transaction->amount);
+        $this->assertSame(4000, $transaction->discount_amount);
+        $this->assertSame(480, $transaction->iva_amount);
+        $this->assertSame(7760, $transaction->barber_amount);
+        $this->assertSame(7760, $transaction->shop_amount);
+        $this->assertSame(4000, $transaction->items->sole()->discount_amount);
+    }
+
+    public function test_a_fixed_promotion_is_shared_among_the_services()
+    {
+        $barber = User::factory()->barber()->create(['commission_rate' => 50]);
+        $beard = Service::factory()->create(['base_price' => 10000]);
+        $promotion = Promotion::factory()->fixed(3000)->create();
+
+        $this->actingAs($barber)
+            ->post(route('transactions.store'), [
+                'services' => [['service_id' => $this->haircut->id], ['service_id' => $beard->id]],
+                'payment_method_id' => $this->debit->id,
+                'promotion_id' => $promotion->id,
+            ])
+            ->assertSessionHasNoErrors();
+
+        $transaction = Transaction::sole();
+        $this->assertSame([18000, 9000], $transaction->items->pluck('amount')->all());
+        $this->assertSame([2000, 1000], $transaction->items->pluck('discount_amount')->all());
+        $this->assertSame(27000, $transaction->amount);
+        $this->assertSame(3000, $transaction->discount_amount);
+        $this->assertSame($transaction->amount, $transaction->iva_amount + $transaction->barber_amount + $transaction->shop_amount);
+    }
+
+    public function test_unavailable_promotions_are_rejected()
+    {
+        $barber = User::factory()->barber()->create();
+        $deleted = Promotion::factory()->create();
+        $deleted->delete();
+
+        $unavailable = [
+            Promotion::factory()->inactive()->create(),
+            Promotion::factory()->expired()->create(),
+            Promotion::factory()->scheduled()->create(),
+            $deleted,
+        ];
+
+        foreach ($unavailable as $promotion) {
+            $this->actingAs($barber)
+                ->post(route('transactions.store'), [
+                    'services' => [['service_id' => $this->haircut->id]],
+                    'payment_method_id' => $this->debit->id,
+                    'promotion_id' => $promotion->id,
+                ])
+                ->assertSessionHasErrors('promotion_id');
+        }
+
+        $this->assertDatabaseCount('transactions', 0);
+    }
+
     public function test_catalog_changes_do_not_alter_registered_transactions()
     {
         $barber = User::factory()->barber()->create(['commission_rate' => 50]);
@@ -311,6 +392,71 @@ class TransactionRegistrationTest extends TestCase
         $this->assertSame(23000, $transaction->amount);
         $this->assertSame(690, $transaction->iva_amount);
         $this->assertSame($transaction->items->sum('barber_amount'), $transaction->barber_amount);
+    }
+
+    public function test_editing_keeps_the_promotion_snapshot_even_if_the_promotion_changed()
+    {
+        $admin = User::factory()->admin()->create();
+        $barber = User::factory()->barber()->create(['commission_rate' => 50]);
+        $promotion = Promotion::factory()->percentage(20)->create();
+
+        $this->actingAs($admin)->post(route('transactions.store'), [
+            'barber_id' => $barber->id,
+            'services' => [['service_id' => $this->haircut->id, 'amount' => 20000]],
+            'payment_method_id' => $this->debit->id,
+            'promotion_id' => $promotion->id,
+        ]);
+
+        $promotion->update(['discount_value' => 50, 'is_active' => false]);
+        $transaction = Transaction::sole();
+
+        $this->actingAs($admin)->put(route('transactions.update', $transaction), [
+            'barber_id' => $barber->id,
+            'services' => [['service_id' => $this->haircut->id, 'amount' => 20000]],
+            'payment_method_id' => $this->debit->id,
+            'promotion_id' => $promotion->id,
+            'tip' => 1000,
+            'performed_at' => $transaction->performed_at->toDateTimeString(),
+        ])->assertSessionHasNoErrors();
+
+        $transaction->refresh();
+        $this->assertSame('20.00', $transaction->discount_value);
+        $this->assertSame(16000, $transaction->amount);
+        $this->assertSame(4000, $transaction->discount_amount);
+        $this->assertSame(1000, $transaction->tip);
+    }
+
+    public function test_changing_or_removing_the_promotion_recalculates_the_discount()
+    {
+        $admin = User::factory()->admin()->create();
+        $transaction = Transaction::factory()->withServices($this->haircut)->create([
+            'payment_method_id' => $this->debit->id,
+        ]);
+        $promotion = Promotion::factory()->fixed(5000)->create(['name' => 'Cliente nuevo']);
+        $update = fn (?int $promotionId) => $this->actingAs($admin)->put(route('transactions.update', $transaction), [
+            'barber_id' => $transaction->barber_id,
+            'services' => [['service_id' => $this->haircut->id, 'amount' => 20000]],
+            'payment_method_id' => $this->debit->id,
+            'promotion_id' => $promotionId,
+            'performed_at' => $transaction->performed_at->toDateTimeString(),
+        ])->assertSessionHasNoErrors();
+
+        $update($promotion->id);
+
+        $transaction->refresh();
+        $this->assertSame('Cliente nuevo', $transaction->promotion_name);
+        $this->assertSame(15000, $transaction->amount);
+        $this->assertSame(5000, $transaction->discount_amount);
+        $this->assertSame(450, $transaction->iva_amount);
+
+        $update(null);
+
+        $transaction->refresh();
+        $this->assertNull($transaction->promotion_id);
+        $this->assertNull($transaction->promotion_name);
+        $this->assertNull($transaction->discount_type);
+        $this->assertSame(20000, $transaction->amount);
+        $this->assertSame(0, $transaction->discount_amount);
     }
 
     public function test_admin_can_void_a_transaction_with_a_reason()

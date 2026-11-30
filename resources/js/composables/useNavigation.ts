@@ -1,5 +1,6 @@
 import { usePage } from '@inertiajs/vue3';
 import {
+    BadgePercent,
     CreditCard,
     FileBarChart,
     History,
@@ -16,6 +17,7 @@ import { panel } from '@/routes';
 import barbers from '@/routes/admin/barbers';
 import closings from '@/routes/admin/closings';
 import paymentMethods from '@/routes/admin/payment-methods';
+import promotions from '@/routes/admin/promotions';
 import reports from '@/routes/admin/reports';
 import services from '@/routes/admin/services';
 import { production } from '@/routes/my';
@@ -111,6 +113,11 @@ export function useNavigation(): ComputedRef<NavGroup[]> {
                         title: 'Métodos de pago',
                         href: paymentMethods.index(),
                         icon: CreditCard,
+                    },
+                    {
+                        title: 'Promociones',
+                        href: promotions.index(),
+                        icon: BadgePercent,
                     },
                 ],
             },

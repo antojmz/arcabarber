@@ -6,6 +6,7 @@ import { index, update } from '@/routes/transactions';
 import type {
     BarberOption,
     PaymentMethodOption,
+    PromotionOption,
     ServiceOption,
     Transaction,
 } from '@/types';
@@ -23,6 +24,7 @@ defineProps<{
     transaction: Transaction;
     services: ServiceOption[];
     paymentMethods: PaymentMethodOption[];
+    promotions: PromotionOption[];
     barbers: BarberOption[];
     currentBarber: BarberOption | null;
 }>();
@@ -41,6 +43,7 @@ defineProps<{
             :action="update(transaction.id)"
             :services="services"
             :payment-methods="paymentMethods"
+            :promotions="promotions"
             :barbers="barbers"
             :current-barber="currentBarber"
             :transaction="transaction"

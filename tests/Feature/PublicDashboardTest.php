@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\CashClosing;
 use App\Models\PaymentMethod;
+use App\Models\Promotion;
 use App\Models\Service;
 use App\Models\Transaction;
 use App\Models\User;
@@ -121,6 +122,35 @@ class PublicDashboardTest extends TestCase
             ->assertInertia(fn ($page) => $page
                 ->where('today.services_count', 1)
                 ->where('today.transactions.0.service_names', [$this->haircut->name, 'Barba']));
+    }
+
+    public function test_available_promotions_are_offered_and_applied()
+    {
+        $promotion = Promotion::factory()->percentage(10)->create();
+        Promotion::factory()->expired()->create();
+
+        $this->get(route('public.dashboard'))
+            ->assertInertia(fn ($page) => $page
+                ->has('promotions', 1)
+                ->where('promotions.0.id', $promotion->id));
+
+        $this->post(route('public.services.store'), $this->payload(['promotion_id' => $promotion->id]))
+            ->assertSessionHasNoErrors();
+
+        $transaction = Transaction::sole();
+        $this->assertSame($promotion->id, $transaction->promotion_id);
+        $this->assertSame(12600, $transaction->amount);
+        $this->assertSame(1400, $transaction->discount_amount);
+    }
+
+    public function test_an_unavailable_promotion_is_rejected()
+    {
+        $promotion = Promotion::factory()->inactive()->create();
+
+        $this->post(route('public.services.store'), $this->payload(['promotion_id' => $promotion->id]))
+            ->assertSessionHasErrors('promotion_id');
+
+        $this->assertDatabaseCount('transactions', 0);
     }
 
     public function test_a_wrong_password_is_rejected()

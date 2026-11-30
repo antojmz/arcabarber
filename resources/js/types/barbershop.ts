@@ -57,6 +57,15 @@ export type PaymentMethodOption = {
     iva_rate?: string | number;
 };
 
+export type DiscountType = 'percentage' | 'fixed';
+
+export type PromotionOption = {
+    id: number;
+    name: string;
+    discount_type: DiscountType;
+    discount_value: string | number;
+};
+
 export type BarberOption = {
     id: number;
     name: string;
@@ -69,6 +78,7 @@ export type TransactionItem = {
     service_name: string;
     service_base_price: number;
     amount: number;
+    discount_amount: number;
 };
 
 export type Transaction = {
@@ -81,7 +91,12 @@ export type Transaction = {
     payment_method_name: string;
     iva_rate: number;
     barber_commission_rate: number;
+    promotion_id: number | null;
+    promotion_name: string | null;
+    discount_type: DiscountType | null;
+    discount_value: number | null;
     amount: number;
+    discount_amount: number;
     tip: number;
     iva_amount: number;
     barber_amount: number;
